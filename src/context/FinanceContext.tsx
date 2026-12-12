@@ -191,12 +191,16 @@ const validateFinanceData = (data: any): string | null => {
   return null;
 };
 
+const sortCategories = (categories: Category[]): Category[] =>
+  [...categories].sort((a, b) => a.name.localeCompare(b.name));
+
 function financeReducer(state: FinanceState, action: FinanceAction): FinanceState {
   switch (action.type) {
     case 'LOAD_DATA':
       return {
         ...state,
         ...action.payload.data,
+        categories: sortCategories(action.payload.data.categories),
         settings: action.payload.settings,
         dateFilter: action.payload.dateFilter || state.dateFilter,
         isLoading: false,
@@ -210,6 +214,7 @@ function financeReducer(state: FinanceState, action: FinanceAction): FinanceStat
       return {
         ...state,
         ...action.payload,
+        categories: sortCategories(action.payload.categories),
       };
     case 'UPDATE_SETTINGS':
       return {

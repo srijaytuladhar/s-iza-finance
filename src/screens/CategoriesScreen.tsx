@@ -20,24 +20,20 @@ import { GlassBackground } from '../components/GlassBackground';
 import { formatNumber } from '../utils/format';
 
 const PRESET_ICONS = [
-  'shopping-cart',
-  'utensils',
-  'car',
-  'home',
-  'coffee',
-  'gift',
-  'plane',
-  'gamepad',
-  'briefcase',
-  'wallet',
-  'university',
-  'medkit',
-  'heart',
-  'tag',
-  'wrench',
-  'cog',
-  'music',
-  'tv',
+  // Food and drink
+  'utensils', 'coffee', 'hamburger', 'pizza-slice', 'ice-cream', 'birthday-cake', 'wine-glass-alt', 'beer', 'apple-alt', 'carrot',
+  // Shopping
+  'shopping-cart', 'shopping-bag', 'shopping-basket', 'store', 'tshirt', 'gem', 'gift', 'couch',
+  // Transport and travel
+  'car', 'taxi', 'bus', 'motorcycle', 'bicycle', 'gas-pump', 'parking', 'plane', 'train', 'hotel', 'umbrella-beach', 'map-marked-alt',
+  // Home and bills
+  'home', 'bolt', 'tint', 'fire', 'wifi', 'mobile-alt', 'phone', 'tv', 'broom', 'tools', 'wrench', 'cog',
+  // Health and care
+  'medkit', 'heartbeat', 'pills', 'tooth', 'dumbbell', 'running', 'cut', 'spa',
+  // Family and leisure
+  'baby', 'child', 'paw', 'heart', 'users', 'graduation-cap', 'book', 'gamepad', 'film', 'music', 'camera', 'futbol', 'praying-hands', 'glass-cheers',
+  // Money and work
+  'wallet', 'money-bill-wave', 'coins', 'piggy-bank', 'university', 'credit-card', 'hand-holding-usd', 'chart-line', 'percent', 'shield-alt', 'file-invoice-dollar', 'briefcase', 'laptop', 'building', 'seedling', 'tag',
 ];
 
 const PRESETS_COLORS = [

@@ -32,6 +32,23 @@ import {
   getPreviousNepaliMonth,
   getNextNepaliMonth,
 } from '../utils/nepaliCalendar';
+import {
+  PeriodKind,
+  filterByRange,
+  getCategoryChanges,
+  getComparison,
+  getForecast,
+  getMonthlyTrend,
+  sumByType,
+  totalsByCategory,
+} from '../utils/analytics';
+import {
+  CategoryChangesCard,
+  CategoryTransactionsModal,
+  ChangeNote,
+  ForecastCard,
+  TrendCard,
+} from '../components/AnalyticsCards';
 
 type RangePreset = 'month' | '7days' | '30days' | 'year' | 'custom' | 'nepali_month' | 'nepali_year';
 
@@ -93,6 +110,10 @@ export const StatisticsScreen: React.FC = () => {
 
   // Chart view mode: 'bars' or 'donut'
   const [chartView, setChartView] = useState<'bars' | 'donut'>('bars');
+
+  // Category breakdown: which type is charted, and which category is opened
+  const [breakdownType, setBreakdownType] = useState<'Expense' | 'Income'>('Expense');
+  const [detailCategory, setDetailCategory] = useState<string | null>(null);
 
   // Budget modal state
   const [budgetModalVisible, setBudgetModalVisible] = useState(false);
@@ -584,7 +605,80 @@ export const StatisticsScreen: React.FC = () => {
     }
   };
 
-  const chartData = sortedCategories.map(c => ({
+  // Comparison with the previous period, trend and forecast
+  const todayStr = toDateString(today);
+  const activeRange = { start: activeStartDate, end: activeEndDate };
+  const useNepali = calendarMode === 'BS';
+  const periodKind: PeriodKind =
+    rangePreset === 'nepali_month' || rangePreset === 'nepali_year' || rangePreset === 'month' || rangePreset === 'year'
+      ? rangePreset
+      : 'days';
+
+  const comparison = getComparison(periodKind, activeRange, todayStr);
+  const currentTx = comparison ? filterByRange(state.transactions, comparison.current) : [];
+  const previousTx = comparison ? filterByRange(state.transactions, comparison.previous) : [];
+  const currentIncome = sumByType(currentTx, 'Income');
+  const currentExpense = sumByType(currentTx, 'Expense');
+  const previousIncome = sumByType(previousTx, 'Income');
+  const previousExpense = sumByType(previousTx, 'Expense');
+  const netDifference = currentIncome - currentExpense - (previousIncome - previousExpense);
+
+  const previousName = (() => {
+    if (!comparison) return '';
+    const [y, m, d] = comparison.previous.start.split('-').map(Number);
+    const start = new Date(y, m - 1, d);
+    if (periodKind === 'nepali_month') {
+      const prev = getPreviousNepaliMonth(activeNepaliYear, activeNepaliMonth);
+      return NEPALI_MONTHS[prev.monthIndex].name;
+    }
+    if (periodKind === 'nepali_year') return `${activeNepaliYear - 1} BS`;
+    if (periodKind === 'month') return start.toLocaleDateString('en-US', { month: 'long' });
+    if (periodKind === 'year') return String(y);
+    return `previous ${activeRangeDays} ${activeRangeDays === 1 ? 'day' : 'days'}`;
+  })();
+  const versusLabel = comparison?.isPartial
+    ? `${previousName} (first ${comparison.days} ${comparison.days === 1 ? 'day' : 'days'})`
+    : previousName;
+
+  const categoryChanges = comparison ? getCategoryChanges(currentTx, previousTx) : [];
+
+  const trendMonths = getMonthlyTrend(
+    state.transactions,
+    activeEndDate < todayStr ? activeEndDate : todayStr,
+    useNepali
+  );
+
+  // Budgets are monthly, so they only apply to a month view
+  const isMonthView = periodKind === 'nepali_month' || periodKind === 'month';
+  const isYearView = periodKind === 'nepali_year' || periodKind === 'year';
+  const forecast = isMonthView || isYearView ? getForecast(state.transactions, activeRange, todayStr) : null;
+
+  // Category breakdown for the chosen type
+  const incomeCategories = Object.entries(totalsByCategory(monthTransactions, 'Income'))
+    .map(([name, amount]) => {
+      const catObj = state.categories.find(c => c.name.toLowerCase() === name.toLowerCase());
+      return {
+        name,
+        amount,
+        color: catObj?.color || '#10B981',
+        icon: catObj?.icon || 'money-bill-wave',
+        count: 0,
+      };
+    })
+    .sort((a, b) => b.amount - a.amount);
+  const isExpenseBreakdown = breakdownType === 'Expense';
+  const breakdownCategories = isExpenseBreakdown ? sortedCategories : incomeCategories;
+  const breakdownTotal = isExpenseBreakdown ? monthlyExpense : monthlyIncome;
+  const breakdownMax = breakdownCategories.length > 0 ? breakdownCategories[0].amount : 1;
+
+  const detailTransactions = monthTransactions.filter(
+    tx => tx.type === breakdownType && tx.category === detailCategory
+  );
+  const detailCategoryObj = isExpenseBreakdown
+    ? expenseCategories.find(c => c.name.toLowerCase() === detailCategory?.toLowerCase())
+    : undefined;
+
+  const chartData = breakdownCategories.map(c => ({
     name: c.name,
     amount: c.amount,
     color: c.color,
@@ -987,6 +1081,9 @@ export const StatisticsScreen: React.FC = () => {
               <Text style={[styles.summaryValue, { color: '#10B981' }]}>
                 {formatNumber(monthlyIncome, currencySymbol)}
               </Text>
+              {comparison && (
+                <ChangeNote current={currentIncome} previous={previousIncome} versus={versusLabel} higherIsGood />
+              )}
             </View>
 
             <View style={[styles.summaryCard, colors.glassShadow, { backgroundColor: colors.glassCard, borderColor: colors.glassBorder }]}>
@@ -999,7 +1096,70 @@ export const StatisticsScreen: React.FC = () => {
               <Text style={[styles.summaryValue, { color: '#EF4444' }]}>
                 {formatNumber(monthlyExpense, currencySymbol)}
               </Text>
+              {comparison && (
+                <ChangeNote current={currentExpense} previous={previousExpense} versus={versusLabel} higherIsGood={false} />
+              )}
             </View>
+          </View>
+
+          {/* NET CASHFLOW & SAVINGS RATE */}
+          <View style={[styles.glassCard, colors.glassShadow, { backgroundColor: colors.glassCard, borderColor: colors.glassBorder }]}>
+            <View style={styles.cardHeaderRow}>
+              <View style={styles.cardTitleGroup}>
+                <View style={[styles.headerIconCircle, { backgroundColor: isSurplus ? 'rgba(16, 185, 129, 0.18)' : 'rgba(239, 68, 68, 0.18)' }]}>
+                  <FinanceIcon name={isSurplus ? 'piggy-bank' : 'exclamation-circle'} size={14} color={isSurplus ? '#10B981' : '#EF4444'} />
+                </View>
+                <Text style={[styles.cardTitle, { color: colors.text }]}>Net Cash Flow</Text>
+              </View>
+              <View style={[styles.badge, { backgroundColor: isSurplus ? 'rgba(16, 185, 129, 0.18)' : 'rgba(239, 68, 68, 0.18)' }]}>
+                <Text style={[styles.badgeText, { color: isSurplus ? '#10B981' : '#EF4444' }]}>
+                  {isSurplus ? `+${savingsRate.toFixed(0)}% Saved` : 'Deficit'}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.cashflowRow}>
+              <View>
+                <Text style={[styles.cashflowValue, { color: isSurplus ? '#10B981' : '#EF4444' }]}>
+                  {isSurplus ? '+' : ''}{formatNumber(netSavings, currencySymbol)}
+                </Text>
+                <Text style={[styles.cashflowSub, { color: colors.textSecondary }]}>
+                  {isSurplus ? 'Net positive savings this month' : 'Expenses exceed income'}
+                </Text>
+                {comparison && (previousIncome > 0 || previousExpense > 0) && (
+                  <Text style={[styles.cashflowSub, { color: netDifference >= 0 ? '#10B981' : '#EF4444' }]}>
+                    {netDifference >= 0 ? '▲' : '▼'} {formatNumber(Math.abs(netDifference), currencySymbol)} vs {versusLabel}
+                  </Text>
+                )}
+              </View>
+            </View>
+
+            {(monthlyIncome > 0 || monthlyExpense > 0) && (
+              <View style={[styles.ratioBarContainer, { backgroundColor: colors.glassInput }]}>
+                <View
+                  style={[
+                    styles.ratioSegment,
+                    {
+                      flex: Math.max(0.01, monthlyIncome),
+                      backgroundColor: '#10B981',
+                      borderTopLeftRadius: 4,
+                      borderBottomLeftRadius: 4,
+                    },
+                  ]}
+                />
+                <View
+                  style={[
+                    styles.ratioSegment,
+                    {
+                      flex: Math.max(0.01, monthlyExpense),
+                      backgroundColor: '#EF4444',
+                      borderTopRightRadius: 4,
+                      borderBottomRightRadius: 4,
+                    },
+                  ]}
+                />
+              </View>
+            )}
           </View>
 
           {/* MONTHLY BUDGET CARD WITH DECREASING GLASS PROGRESS BAR */}
@@ -1291,60 +1451,15 @@ export const StatisticsScreen: React.FC = () => {
             )}
           </View>
 
-          {/* NET CASHFLOW & SAVINGS RATE */}
-          <View style={[styles.glassCard, colors.glassShadow, { backgroundColor: colors.glassCard, borderColor: colors.glassBorder }]}>
-            <View style={styles.cardHeaderRow}>
-              <View style={styles.cardTitleGroup}>
-                <View style={[styles.headerIconCircle, { backgroundColor: isSurplus ? 'rgba(16, 185, 129, 0.18)' : 'rgba(239, 68, 68, 0.18)' }]}>
-                  <FinanceIcon name={isSurplus ? 'piggy-bank' : 'exclamation-circle'} size={14} color={isSurplus ? '#10B981' : '#EF4444'} />
-                </View>
-                <Text style={[styles.cardTitle, { color: colors.text }]}>Net Cash Flow</Text>
-              </View>
-              <View style={[styles.badge, { backgroundColor: isSurplus ? 'rgba(16, 185, 129, 0.18)' : 'rgba(239, 68, 68, 0.18)' }]}>
-                <Text style={[styles.badgeText, { color: isSurplus ? '#10B981' : '#EF4444' }]}>
-                  {isSurplus ? `+${savingsRate.toFixed(0)}% Saved` : 'Deficit'}
-                </Text>
-              </View>
-            </View>
-
-            <View style={styles.cashflowRow}>
-              <View>
-                <Text style={[styles.cashflowValue, { color: isSurplus ? '#10B981' : '#EF4444' }]}>
-                  {isSurplus ? '+' : ''}{formatNumber(netSavings, currencySymbol)}
-                </Text>
-                <Text style={[styles.cashflowSub, { color: colors.textSecondary }]}>
-                  {isSurplus ? 'Net positive savings this month' : 'Expenses exceed income'}
-                </Text>
-              </View>
-            </View>
-
-            {(monthlyIncome > 0 || monthlyExpense > 0) && (
-              <View style={[styles.ratioBarContainer, { backgroundColor: colors.glassInput }]}>
-                <View
-                  style={[
-                    styles.ratioSegment,
-                    {
-                      flex: Math.max(0.01, monthlyIncome),
-                      backgroundColor: '#10B981',
-                      borderTopLeftRadius: 4,
-                      borderBottomLeftRadius: 4,
-                    },
-                  ]}
-                />
-                <View
-                  style={[
-                    styles.ratioSegment,
-                    {
-                      flex: Math.max(0.01, monthlyExpense),
-                      backgroundColor: '#EF4444',
-                      borderTopRightRadius: 4,
-                      borderBottomRightRadius: 4,
-                    },
-                  ]}
-                />
-              </View>
-            )}
-          </View>
+          {/* SPENDING FORECAST */}
+          {forecast && (
+            <ForecastCard
+              forecast={forecast}
+              periodName={formatRangeLabel()}
+              limit={isMonthView ? monthlyBudget : 0}
+              currencySymbol={currencySymbol}
+            />
+          )}
 
           {/* QUICK ANALYTICS METRIC TILES */}
           <View style={styles.metricsGrid}>
@@ -1375,10 +1490,26 @@ export const StatisticsScreen: React.FC = () => {
             </View>
           </View>
 
+          {/* TREND AND CHANGES */}
+          <TrendCard months={trendMonths} currencySymbol={currencySymbol} />
+          {comparison && (previousExpense > 0 || currentExpense > 0) && (
+            <CategoryChangesCard
+              changes={categoryChanges}
+              versus={versusLabel}
+              currencySymbol={currencySymbol}
+              onSelect={name => {
+                setBreakdownType('Expense');
+                setDetailCategory(name);
+              }}
+            />
+          )}
+
           {/* SPENDING BY CATEGORY WITH LIQUID BAR GRAPH & DONUT TOGGLE */}
           <View style={[styles.glassCard, colors.glassShadow, { backgroundColor: colors.glassCard, borderColor: colors.glassBorder }]}>
             <View style={styles.cardHeaderRow}>
-              <Text style={[styles.cardTitle, { color: colors.text }]}>Spending by Category</Text>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>
+                {isExpenseBreakdown ? 'Spending by Category' : 'Income by Category'}
+              </Text>
               <View style={[styles.chartToggleGroup, { backgroundColor: colors.glassInput }]}>
                 <Pressable
                   style={[
@@ -1415,26 +1546,41 @@ export const StatisticsScreen: React.FC = () => {
               </View>
             </View>
 
-            {sortedCategories.length === 0 ? (
+            <View style={[styles.chartToggleGroup, { backgroundColor: colors.glassInput, alignSelf: 'flex-start', marginBottom: 12 }]}>
+              {(['Expense', 'Income'] as const).map(type => (
+                <Pressable
+                  key={type}
+                  style={[
+                    styles.chartToggleBtn,
+                    breakdownType === type && [styles.chartToggleBtnActive, { backgroundColor: colors.primary }],
+                  ]}
+                  onPress={() => setBreakdownType(type)}
+                >
+                  <Text style={[styles.chartToggleBtnText, { color: breakdownType === type ? '#FFFFFF' : colors.textSecondary }]}>
+                    {type}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+
+            {breakdownCategories.length === 0 ? (
               <View style={styles.emptyChart}>
-                <Text style={styles.emptyChartText}>No expenses recorded this month.</Text>
+                <Text style={styles.emptyChartText}>No {isExpenseBreakdown ? 'expenses' : 'income'} recorded in this period.</Text>
               </View>
             ) : chartView === 'bars' ? (
               <View style={styles.barGraphContainer}>
-                {sortedCategories.map(cat => {
-                  const percentOfTotal = ((cat.amount / (monthlyExpense || 1)) * 100).toFixed(0);
-                  const barWidthPercent = ((cat.amount / maxCategoryAmount) * 100);
+                {breakdownCategories.map(cat => {
+                  const percentOfTotal = ((cat.amount / (breakdownTotal || 1)) * 100).toFixed(0);
+                  const barWidthPercent = ((cat.amount / breakdownMax) * 100);
                   const catObj = state.categories.find(c => c.name.toLowerCase() === cat.name.toLowerCase());
-                  const hasCatBudget = catObj?.budget !== undefined && catObj.budget > 0;
+                  const hasCatBudget = isExpenseBreakdown && catObj?.budget !== undefined && catObj.budget > 0;
                   const isCatOverBudget = hasCatBudget && cat.amount > (catObj?.budget || 0);
 
                   return (
                     <Pressable
                       key={cat.name}
                       style={styles.categoryBarItem}
-                      onPress={() => {
-                        if (catObj) openCategoryBudgetModal(catObj);
-                      }}
+                      onPress={() => setDetailCategory(cat.name)}
                     >
                       <View style={styles.categoryBarHeader}>
                         <View style={styles.categoryBarLeft}>
@@ -1450,7 +1596,7 @@ export const StatisticsScreen: React.FC = () => {
                             {formatNumber(cat.amount, currencySymbol)}
                             {hasCatBudget && (
                               <Text style={{ fontSize: 11, color: colors.textSecondary, fontWeight: 'normal' }}>
-                                {' / '}{formatNumber(catObj.budget!, currencySymbol)}
+                                {' / '}{formatNumber(catObj!.budget!, currencySymbol)}
                               </Text>
                             )}
                           </Text>
@@ -1461,7 +1607,7 @@ export const StatisticsScreen: React.FC = () => {
                               </Text>
                             ) : hasCatBudget ? (
                               <Text style={[styles.categoryBarPercent, { color: colors.textSecondary }]}>
-                                {((cat.amount / catObj.budget!) * 100).toFixed(0)}% budget
+                                {((cat.amount / catObj!.budget!) * 100).toFixed(0)}% budget
                               </Text>
                             ) : null}
                             <Text style={[styles.categoryBarPercent, { color: colors.textSecondary, opacity: 0.7 }]}>
@@ -1618,6 +1764,24 @@ export const StatisticsScreen: React.FC = () => {
               ))
             )}
           </View>
+
+          {/* TRANSACTIONS BEHIND A CATEGORY */}
+          <CategoryTransactionsModal
+            category={detailCategory}
+            transactions={detailTransactions}
+            periodLabel={formatRangeLabel()}
+            useNepali={useNepali}
+            currencySymbol={currencySymbol}
+            onEditBudget={
+              detailCategoryObj
+                ? () => {
+                    setDetailCategory(null);
+                    openCategoryBudgetModal(detailCategoryObj);
+                  }
+                : undefined
+            }
+            onClose={() => setDetailCategory(null)}
+          />
 
           {/* BUDGET EDIT MODAL */}
           <Modal

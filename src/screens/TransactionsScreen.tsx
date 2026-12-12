@@ -98,10 +98,10 @@ export const TransactionsScreen: React.FC<{ route?: any; navigation?: any }> = (
 
     // 3. Fallback to standard defaults if targetType is Expense and no categories exist yet
     if (targetType === 'Expense' && list.length === 0) {
-      return DEFAULT_EXPENSE_CATEGORIES;
+      return [...DEFAULT_EXPENSE_CATEGORIES].sort((a, b) => a.name.localeCompare(b.name));
     }
 
-    return list;
+    return list.sort((a, b) => a.name.localeCompare(b.name));
   }, [state.categories, state.transactions, filterType, colors.primary]);
 
   // Auto-scroll to selected category if present
