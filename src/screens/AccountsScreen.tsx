@@ -288,7 +288,6 @@ export const AccountsScreen: React.FC = () => {
                     placeholderTextColor={colors.textSecondary}
                     value={value}
                     onChangeText={onChange}
-                    editable={!editingAccount} // Initial balance edit can be restricted, but allow if needed.
                   />
                 )}
               />
